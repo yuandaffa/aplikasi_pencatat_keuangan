@@ -9,6 +9,8 @@ const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString
 const S = () => store.data.settings;
 const chat = () => store.data.chat;
 const catOf = id => S().cats.find(c => c.id === id) || { name: 'Lainnya', emoji: '📦', budget: 0 };
+const accType = a => a === 'Cash' ? 'cash' : S().wallets.includes(a) ? 'wallet' : 'bank';
+const accList = t => t === 'wallet' ? S().wallets : S().banks;
 const meta = t => t.type === 'in' ? { name: 'Pemasukan', emoji: '💰' } : catOf(t.cat);
 const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 const fdate = d => new Date(d + 'T00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
@@ -215,7 +217,9 @@ function set() {
     <label class="f">Kata kunci<input data-cat="${c.id}" data-f="keys" value="${esc(c.keys || '')}" placeholder="makan,kopi"></label></div></div>`).join('')}
   <button class="btn alt" data-act="addcat">+ Tambah kategori</button>
   <h2>Sumber dana</h2>
-  <label class="f">Bank dan e-wallet, pisahkan dengan koma<textarea data-s="accs" rows="3">${esc(s.accs.join(', '))}</textarea></label>
+  <p class="note" style="margin-top:-4px">Cash selalu ada. Bank dan e-wallet bisa lu tambah atau kurangi, pisahkan dengan koma.</p>
+  <label class="f">🏦 Bank<textarea data-s="banks" rows="2">${esc(s.banks.join(', '))}</textarea></label>
+  <label class="f">📲 E-wallet<textarea data-s="wallets" rows="2">${esc(s.wallets.join(', '))}</textarea></label>
   <h2>AI (butuh internet)</h2>
   <label class="f">URL Worker<input data-s="apiUrl" value="${esc(s.apiUrl)}" placeholder="https://nama.akunlu.workers.dev"></label>
   <label class="f">Kode undangan<input data-s="code" value="${esc(s.code)}" autocomplete="off"></label>
@@ -235,21 +239,36 @@ function render() {
 }
 
 /* ---------- form transaksi ---------- */
+function refreshAcc(f, sel) {
+  const src = f.elements.src.value, sl = f.elements.acc;
+  f.classList.toggle('iscash', src === 'cash');
+  if (src === 'cash') return;
+  const l = accList(src).slice();
+  if (sel && !l.includes(sel) && accType(sel) === src) l.push(sel);
+  sl.innerHTML = l.length ? l.map(a => `<option ${a === sel ? 'selected' : ''}>${esc(a)}</option>`).join('') : '<option value="">Belum ada, tambah di Pengaturan</option>';
+  $('#acclbl').textContent = src === 'bank' ? 'Pilih bank' : 'Pilih e-wallet';
+}
+
 function openSheet(t = {}) {
-  const s = S(), x = { type: 'out', cat: s.cats[0].id, acc: s.accs[0], date: iso(new Date()), amount: '', note: '', id: '', ...t };
+  const s = S(), x = { type: 'out', cat: s.cats[0].id, acc: 'Cash', date: iso(new Date()), amount: '', note: '', id: '', ...t };
+  const src = accType(x.acc);
   const opt = (arr, v) => arr.map(o => `<option value="${esc(o.v)}" ${o.v === v ? 'selected' : ''}>${esc(o.l)}</option>`).join('');
+  const rad = (v, l) => `<label><input type="radio" name="src" value="${v}" ${src === v ? 'checked' : ''}><span>${l}</span></label>`;
   $('#sheet').innerHTML = `<form id="f" class="${x.type === 'in' ? 'isin' : ''}">
     <input type="hidden" name="id" value="${x.id}">
     ${x.id ? '' : `<label class="f">Ketik aja, nanti diisi otomatis
-      <span class="smart"><input id="smart" placeholder="makan soto 25rb ${esc(s.accs[0].toLowerCase())}" autocomplete="off"><button type="button" class="btn sm" data-act="fill">Isi</button></span></label>`}
+      <span class="smart"><input id="smart" placeholder="makan soto 25rb ${esc((s.banks[0] || 'cash').toLowerCase())}" autocomplete="off"><button type="button" class="btn sm" data-act="fill">Isi</button></span></label>`}
     <div class="seg" style="margin-top:14px"><label><input type="radio" name="type" value="out" ${x.type === 'out' ? 'checked' : ''}><span>Uang keluar</span></label>
       <label><input type="radio" name="type" value="in" ${x.type === 'in' ? 'checked' : ''}><span>Uang masuk</span></label></div>
     <label class="f">Nominal (Rp)<input name="amount" type="number" inputmode="numeric" min="1" value="${x.amount}" required></label>
     <label class="f catrow">Kategori<select name="cat">${opt(s.cats.map(c => ({ v: c.id, l: c.emoji + ' ' + c.name })), x.cat)}</select></label>
-    <div class="two"><label class="f">Sumber dana<select name="acc">${opt(s.accs.map(a => ({ v: a, l: a })), x.acc)}</select></label>
-    <label class="f">Tanggal<input name="date" type="date" value="${x.date}"></label></div>
+    <label class="f">Sumber dana</label>
+    <div class="seg2">${rad('cash', '💵 Cash')}${rad('bank', '🏦 Bank')}${rad('wallet', '📲 E-wallet')}</div>
+    <label class="f accrow"><span id="acclbl"></span><select name="acc"></select></label>
+    <label class="f">Tanggal<input name="date" type="date" value="${x.date}"></label>
     <label class="f">Keterangan<input name="note" value="${esc(x.note)}"></label>
     <button class="btn">Simpan</button><button type="button" class="btn alt" data-act="close">Batal</button></form>`;
+  refreshAcc($('#f'), x.acc);
   $('#sheet').showModal();
 }
 
@@ -258,7 +277,7 @@ function fill() {
   if (!v.trim()) return;
   const r = parse(v, S()), e = f.elements;
   e.type.value = r.type; e.amount.value = r.amount || ''; e.cat.value = r.cat;
-  e.acc.value = r.acc; e.date.value = r.date; e.note.value = r.note;
+  e.src.value = accType(r.acc); refreshAcc(f, r.acc); e.date.value = r.date; e.note.value = r.note;
   f.classList.toggle('isin', r.type === 'in');
   if (!r.amount) toast('Nominal belum ketemu, isi manual ya');
 }
@@ -309,10 +328,11 @@ document.addEventListener('change', e => {
     const c = S().cats.find(c => c.id === d.cat); c[d.f] = d.f === 'budget' ? Math.max(0, +t.value || 0) : t.value;
     store.save(); toast('Tersimpan'); if ($('#tb')) $('#tb').textContent = rp(totalBudget());
   } else if (d.s) {
-    const v = d.s === 'accs' ? t.value.split(',').map(s => s.trim()).filter(Boolean) : t.value.trim();
-    S()[d.s] = d.s === 'accs' ? (v.length ? v : ['Cash']) : v; store.save(); toast('Tersimpan');
+    S()[d.s] = ['banks', 'wallets'].includes(d.s) ? t.value.split(',').map(s => s.trim()).filter(Boolean) : t.value.trim();
+    store.save(); toast('Tersimpan');
   } else if (t.id === 'imp') importData(t.files[0]);
   else if (t.id === 'mpick') { month = t.value || month; render(); }
+  else if (t.name === 'src' && t.form) refreshAcc(t.form);
   else if (t.name === 'type' && t.form) t.form.classList.toggle('isin', t.value === 'in');
 });
 
@@ -326,7 +346,8 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.target)), amount = Math.round(+v.amount);
   if (!(amount > 0)) return toast('Isi nominal dulu');
-  const t = { id: v.id || uid(), type: v.type, cat: v.type === 'in' ? '' : v.cat, acc: v.acc, date: v.date || iso(new Date()), amount, note: v.note.trim() };
+  if (v.src !== 'cash' && !v.acc) return toast('Pilih bank atau e-wallet dulu');
+  const t = { id: v.id || uid(), type: v.type, cat: v.type === 'in' ? '' : v.cat, acc: v.src === 'cash' ? 'Cash' : v.acc, date: v.date || iso(new Date()), amount, note: v.note.trim() };
   const i = store.data.tx.findIndex(x => x.id === t.id);
   if (i < 0) store.data.tx.push(t); else store.data.tx[i] = t;
   store.save(); $('#sheet').close(); month = t.date.slice(0, 7); render(); toast('Tersimpan');

@@ -110,3 +110,8 @@ h2{display:flex;justify-content:space-between;align-items:center}
 .donut{margin:0 auto}
 .legend{min-width:0;width:100%}
 .legend li{grid-template-columns:10px 1fr auto 40px}
+.seg2{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px}
+.seg2 label{cursor:pointer}.seg2 input{display:none}
+.seg2 span{display:block;text-align:center;padding:10px 4px;border-radius:12px;background:var(--bg);color:var(--mu);font-weight:600;font-size:13.5px}
+.seg2 input:checked+span{background:var(--ac);color:#2a2410}
+form.iscash .accrow{display:none}

@@ -18,9 +18,11 @@ export function parse(text, settings) {
     for (const k of (c.keys || '').split(',').map(s => s.trim()).filter(Boolean))
       if (t.includes(k) && k.length > best) { best = k.length; cat = c.id; }
 
-  // sumber dana: cocokkan nama lengkap atau tanpa "bank"/"niaga" (mis. "jago", "cimb")
+  // sumber dana: nama lengkap atau tanpa "bank"/"niaga" (mis. "jago", "cimb"), cocok per kata
   const alias = a => [a.toLowerCase(), a.toLowerCase().replace(/^bank /, '').replace(/ niaga$/, '')];
-  const acc = settings.accs.find(a => alias(a).some(x => t.includes(x))) || settings.accs[0];
+  const hit = x => new RegExp('\\b' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(t2);
+  const t2 = t.replace(/dana (darurat|cadangan|pensiun|pendidikan)/g, '');
+  const acc = [...settings.banks, ...settings.wallets].find(a => alias(a).some(hit)) || 'Cash';
 
   const d = new Date();
   if (/kemarin/.test(t)) d.setDate(d.getDate() - 1);

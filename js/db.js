@@ -20,24 +20,34 @@ const DEF_CATS = () => [
   C('belanja', 'Belanja kebutuhan', '🛒', 'beli,belanja,beras,sabun,shopee,tokopedia,skincare,baju'),
   C('lainnya', 'Lainnya', '📦', '')
 ];
-const DEF_ACCS = () => ['Cash', 'Mandiri', 'BCA', 'BRI', 'BNI', 'SeaBank', 'Bank Jago', 'CIMB Niaga', 'BSI', 'Jenius',
-  'GoPay', 'ShopeePay', 'OVO', 'DANA', 'LinkAja'];
+const DEF_BANKS = () => ['Mandiri', 'BCA', 'BRI', 'BNI', 'SeaBank', 'Bank Jago', 'CIMB Niaga', 'BSI', 'Jenius'];
+const DEF_WALLETS = () => ['GoPay', 'ShopeePay', 'OVO', 'DANA', 'LinkAja'];
 
 const DEF = () => ({
-  v: 2,
-  settings: { cats: DEF_CATS(), accs: DEF_ACCS(), apiUrl: '', code: '' },
+  v: 3,
+  settings: { cats: DEF_CATS(), banks: DEF_BANKS(), wallets: DEF_WALLETS(), apiUrl: '', code: '' },
   tx: [], chat: [], lastBackup: ''
 });
 
 function migrate(d) {
-  if (d.v >= 2) return d;
-  if (!d.tx.length) { // belum ada transaksi: pakai default baru, simpan setelan AI
-    const f = DEF(); f.settings.apiUrl = d.settings.apiUrl || ''; f.settings.code = d.settings.code || ''; return f;
+  if (d.v < 2 || !d.v) {
+    if (!d.tx.length) { // belum ada transaksi: pakai default baru, simpan setelan AI
+      const f = DEF(); f.settings.apiUrl = d.settings.apiUrl || ''; f.settings.code = d.settings.code || ''; return f;
+    }
+    const have = new Set(d.settings.cats.map(c => c.id));
+    DEF_CATS().forEach(c => { if (!have.has(c.id)) d.settings.cats.push(c); });
+    d.chat = d.chat || [];
   }
-  const have = new Set(d.settings.cats.map(c => c.id));
-  DEF_CATS().forEach(c => { if (!have.has(c.id)) d.settings.cats.push(c); });
-  if (d.settings.accs.join() === 'Cash,Bank,E-wallet') d.settings.accs = DEF_ACCS();
-  d.v = 2; d.chat = d.chat || [];
+  if (d.v < 3 || !d.v) { // daftar sumber dana datar -> dipisah bank / e-wallet
+    const s = d.settings, old = s.accs || [], W = ['gopay', 'shopeepay', 'ovo', 'dana', 'linkaja'];
+    if (old.join() === 'Cash,Bank,E-wallet' || !old.length) { s.banks = DEF_BANKS(); s.wallets = DEF_WALLETS(); }
+    else {
+      s.wallets = old.filter(a => W.includes(a.toLowerCase()));
+      s.banks = old.filter(a => !W.includes(a.toLowerCase()) && !['cash', 'bank', 'e-wallet'].includes(a.toLowerCase()));
+    }
+    delete s.accs;
+  }
+  d.v = 3;
   return d;
 }
 
