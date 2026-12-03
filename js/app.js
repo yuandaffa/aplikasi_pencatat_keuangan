@@ -4,17 +4,20 @@ import { ask } from './ai.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const rp = n => 'Rp' + Math.abs(n).toLocaleString('id-ID');
+const rp = n => 'Rp' + Math.abs(Math.round(n)).toLocaleString('id-ID');
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const S = () => store.data.settings;
+const chat = () => store.data.chat;
 const catOf = id => S().cats.find(c => c.id === id) || { name: 'Lainnya', emoji: '📦', budget: 0 };
 const meta = t => t.type === 'in' ? { name: 'Pemasukan', emoji: '💰' } : catOf(t.cat);
 const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 const fdate = d => new Date(d + 'T00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
 const mLabel = m => { const [y, n] = m.split('-'); return new Date(y, n - 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }); };
+const mShort = m => new Date(+m.slice(0, 4), +m.slice(5) - 1).toLocaleDateString('id-ID', { month: 'short' });
 const shift = (m, d) => { const [y, n] = m.split('-').map(Number); return iso(new Date(y, n - 1 + d, 1)).slice(0, 7); };
+const PAL = ['#ff8f6b', '#f2c14e', '#7fe0b0', '#8ab4ff', '#c79bff', '#ff9ec7', '#5fd6e0', '#b7e35f', '#ffb347', '#9ba2cc', '#e57373', '#4db6ac'];
 
-let view = 'home', month = iso(new Date()).slice(0, 7), chat = [], busy = false;
+let view = 'home', month = iso(new Date()).slice(0, 7), busy = false, errMsg = '';
 
 const monthTx = m => store.data.tx.filter(t => t.date.startsWith(m))
   .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
@@ -33,7 +36,7 @@ function toast(msg) {
   clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1800);
 }
 
-/* ---------- tampilan ---------- */
+/* ---------- komponen ---------- */
 const monthBar = picker => `<div class="mbar"><button data-act="mp" aria-label="Bulan sebelumnya">‹</button>
   ${picker ? `<input type="month" id="mpick" value="${month}">` : `<b>${mLabel(month)}</b>`}
   <button data-act="mn" aria-label="Bulan berikutnya">›</button></div>`;
@@ -55,22 +58,74 @@ function list(txs, actions) {
     ${actions ? `<button data-act="edit" data-id="${t.id}" aria-label="Edit">✎</button><button data-act="del" data-id="${t.id}" aria-label="Hapus">🗑</button>` : ''}</li>`; }).join('') + '</ul>';
 }
 
+/* ---------- tampilan ---------- */
 function home() {
   const s = sum(month), left = s.in - s.out;
+  const hasB = S().cats.some(c => c.budget > 0);
   return `${monthBar()}
   <section class="hero"><span class="mu">Selisih bulan ini</span>
     <span class="num ${left < 0 ? 'neg' : ''}">${left < 0 ? '−' : ''}${rp(left)}</span>
     <div class="io"><div><span>Uang masuk</span><b class="in">${rp(s.in)}</b></div><div><span>Uang keluar</span><b class="out">${rp(s.out)}</b></div></div></section>
-  <h2>Anggaran</h2>${S().cats.map(c => bar(c, s.cat[c.id] || 0)).join('')}
-  <h2>Terbaru</h2>${list(monthTx(month).slice(0, 5))}`;
+  <h2>Anggaran</h2>
+  ${hasB ? '' : `<div class="cat"><p>Belum ada anggaran. Minta AI bantu bagi uang bulanan lu, anggarannya keisi otomatis.</p>
+    <button class="btn sm" style="margin-top:10px" data-act="chip" data-go="ai" data-q="Bantu atur pembagian uang bulanan gua">Atur pakai AI</button></div>`}
+  ${S().cats.filter(c => c.budget > 0 || s.cat[c.id]).map(c => bar(c, s.cat[c.id] || 0)).join('')}
+  <h2>Terbaru <button class="lnk" data-act="go" data-v="hist">Lihat semua</button></h2>${list(monthTx(month).slice(0, 5))}`;
 }
 
 const hist = () => `${monthBar(true)}${list(monthTx(month), true)}`;
 
+function stats() {
+  const s = sum(month), pm = sum(shift(month, -1)), [y, n] = month.split('-').map(Number), dim = new Date(y, n, 0).getDate();
+  const cur = month === iso(new Date()).slice(0, 7), day = cur ? new Date().getDate() : dim;
+  const avg = s.out / day, saved = (s.cat.tabungan || 0) + (s.cat.darurat || 0);
+  const top = Object.entries(s.cat).sort((a, b) => b[1] - a[1]);
+  const ins = [];
+  if (pm.out > 0 && s.out > 0) { const d = Math.round((s.out - pm.out) / pm.out * 100); ins.push(['Dibanding bulan lalu', (d > 0 ? '+' : '') + d + '%', d > 0 ? 'out' : 'in', 'Bulan lalu ' + rp(pm.out)]); }
+  ins.push(['Rata-rata per hari', rp(avg), '', 'sejak awal bulan']);
+  if (cur) ins.push(['Perkiraan akhir bulan', rp(avg * dim), '', 'kalau polanya sama']);
+  if (s.in > 0) ins.push(['Rasio nabung', Math.round(saved / s.in * 100) + '%', '', 'dari uang masuk']);
+  if (top.length) ins.push(['Paling besar', catOf(top[0][0]).name, '', Math.round(top[0][1] / s.out * 100) + '% dari pengeluaran']);
+
+  let acc = 0;
+  const seg = top.map(([, v], i) => { const p = v / s.out * 100, o = 25 - acc; acc += p;
+    return `<circle r="15.915" cx="21" cy="21" fill="none" stroke="${PAL[i % PAL.length]}" stroke-width="7" stroke-dasharray="${p} ${100 - p}" stroke-dashoffset="${o}"/>`; }).join('');
+  const donut = s.out ? `<div class="dn"><svg class="donut" viewBox="0 0 42 42" role="img" aria-label="Pengeluaran per kategori">
+    <circle r="15.915" cx="21" cy="21" fill="none" stroke="var(--bg)" stroke-width="7"/>${seg}</svg>
+    <ul class="legend">${top.map(([id, v], i) => `<li><i style="background:${PAL[i % PAL.length]}"></i><span>${catOf(id).emoji} ${esc(catOf(id).name)}</span><b>${rp(v)}</b><small>${Math.round(v / s.out * 100)}%</small></li>`).join('')}</ul></div>`
+    : '<p class="empty">Belum ada pengeluaran di bulan ini.</p>';
+
+  const ms = [5, 4, 3, 2, 1, 0].map(i => shift(month, -i)), data = ms.map(sum);
+  const mx = Math.max(1, ...data.flatMap(x => [x.in, x.out]));
+  const months = `<div class="mb">${ms.map((m, i) => `<div class="mcol"><div class="pair">
+    <i class="bi" title="Masuk ${rp(data[i].in)}" style="height:${data[i].in / mx * 100}%"></i>
+    <i class="bo" title="Keluar ${rp(data[i].out)}" style="height:${data[i].out / mx * 100}%"></i></div><small>${mShort(m)}</small></div>`).join('')}</div>
+    <p class="note"><span class="in">■ Masuk</span> &nbsp; <span class="out">■ Keluar</span> · tahan batang buat lihat nominal</p>`;
+
+  const dd = Array(dim).fill(0);
+  monthTx(month).forEach(t => { if (t.type === 'out') dd[+t.date.slice(8) - 1] += t.amount; });
+  const dm = Math.max(1, ...dd);
+  const daily = `<div class="daily">${dd.map((v, i) => `<i title="Tgl ${i + 1}: ${rp(v)}" style="height:${Math.max(v / dm * 100, 2)}%"></i>`).join('')}</div>
+    <div class="axis"><small>1</small><small>${Math.ceil(dim / 2)}</small><small>${dim}</small></div>`;
+
+  const ac = {};
+  monthTx(month).forEach(t => { (ac[t.acc] = ac[t.acc] || { in: 0, out: 0 })[t.type] += t.amount; });
+  const accs = Object.entries(ac).map(([a, v]) => `<div class="row2"><span>${esc(a)}</span><span><b class="in">+${rp(v.in)}</b> &nbsp;<b class="out">−${rp(v.out)}</b></span></div>`).join('') || '<p class="empty">Belum ada data.</p>';
+
+  return `${monthBar()}<div class="grid2">${ins.map(i => `<div class="ins"><span>${i[0]}</span><b class="${i[2]}">${esc(i[1])}</b><small>${i[3]}</small></div>`).join('')}</div>
+  <h2>Pengeluaran per kategori</h2><div class="chart">${donut}</div>
+  <h2>6 bulan terakhir</h2><div class="chart">${months}</div>
+  <h2>Pengeluaran harian</h2><div class="chart">${daily}</div>
+  <h2>Per sumber dana</h2><div class="chart">${accs}</div>`;
+}
+
+/* ---------- AI ---------- */
 function context() {
-  const s = sum(month);
-  const L = [`Bulan ${mLabel(month)}`, `Pemasukan ${s.in}, pengeluaran ${s.out} (rupiah)`, 'Per kategori (terpakai / budget, 0 = tanpa batas):'];
-  S().cats.forEach(c => L.push(`- ${c.name}: ${s.cat[c.id] || 0} / ${c.budget}`));
+  const s = sum(month), now = new Date(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const L = [`Hari ini ${iso(now)}; sisa ${dim - now.getDate()} hari di bulan kalender ini.`,
+    `Data bulan ${mLabel(month)}: pemasukan ${s.in}, pengeluaran ${s.out} (rupiah).`,
+    'Daftar kategori (id | nama: terpakai / anggaran, anggaran 0 = belum diatur):'];
+  S().cats.forEach(c => L.push(`- ${c.id} | ${c.name}: ${s.cat[c.id] || 0} / ${c.budget}`));
   L.push('Total bulan sebelumnya (masuk / keluar):');
   for (let i = 1; i <= 3; i++) { const m = shift(month, -i), x = sum(m); L.push(`- ${mLabel(m)}: ${x.in} / ${x.out}`); }
   L.push('Transaksi bulan ini:');
@@ -78,18 +133,80 @@ function context() {
   return L.join('\n');
 }
 
-const CHIPS = ['Analisa pengeluaran bulan ini', 'Saran buat bulan depan', 'Gimana caranya financial freedom?', 'Cara lunasin PayLater / utang'];
-function ai() {
-  return `${monthBar()}
-  <div class="chips">${CHIPS.map(q => `<button class="chip" data-act="chip" data-q="${q}">${q}</button>`).join('')}</div>
-  ${chat.length ? chat.map(m => `<div class="b ${m.role === 'user' ? 'u' : 'a'} ${m.err ? 'err' : ''}">${fmt(m.text)}</div>`).join('')
-    : '<p class="empty">Tanya soal pengeluaran lu, minta saran, atau ngobrol soal tujuan keuangan. AI baca ringkasan bulan yang lagi dipilih.</p>'}
-  <div class="ask"><textarea id="q" placeholder="Tulis pertanyaan…" rows="1"></textarea><button class="btn" data-act="send">Kirim</button></div>`;
+function extractPlan(text) {
+  const m = text.match(/<anggaran>([\s\S]*?)<\/anggaran>/);
+  if (!m) return { text, plan: null };
+  const clean = text.replace(m[0], '').replace(/`{3}\w*\s*`{3}/g, '').trim();
+  try { const j = JSON.parse(m[1].trim()); if (!Array.isArray(j.items)) throw 0; return { text: clean, plan: j }; }
+  catch { return { text: clean, plan: null }; }
 }
 
+function applyPlan(j) {
+  const cats = S().cats, prev = { budgets: {}, added: [] }, items = [];
+  for (const it of j.items.slice(0, 30)) {
+    const amount = Math.max(0, Math.round(+it.amount || 0));
+    const id = String(it.id || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    let c = cats.find(c => c.id === id) || (it.name && cats.find(c => c.name.toLowerCase() === String(it.name).toLowerCase()));
+    if (!c) {
+      if (!it.name || !id) continue;
+      c = { id, name: String(it.name).slice(0, 40), emoji: String(it.emoji || '🏷️').slice(0, 4), budget: 0, keys: '' };
+      cats.push(c); prev.added.push(id);
+    } else if (!(c.id in prev.budgets)) prev.budgets[c.id] = c.budget;
+    c.budget = amount; items.push({ id: c.id, name: c.name, emoji: c.emoji, amount });
+  }
+  store.save();
+  return { items, total: Math.round(+j.total || 0), prev, undone: false };
+}
+
+function undoPlan(i) {
+  const m = chat()[i];
+  if (!m || !m.plan || m.plan.undone) return;
+  S().cats.forEach(c => { if (c.id in m.plan.prev.budgets) c.budget = m.plan.prev.budgets[c.id]; });
+  S().cats = S().cats.filter(c => !m.plan.prev.added.includes(c.id));
+  m.plan.undone = true; store.save(); render(); toast('Anggaran dikembalikan');
+}
+
+function planCard(p, i) {
+  const tot = p.items.reduce((a, x) => a + x.amount, 0);
+  return `<div class="plan"><b>Pembagian ${rp(tot)}</b><ul>${p.items.filter(x => x.amount > 0).map(x => `<li><span>${x.emoji} ${esc(x.name)}</span><b>${rp(x.amount)}</b></li>`).join('')}</ul>
+    ${p.total && Math.abs(tot - p.total) > 1 ? `<small class="out">Jumlahnya beda dari total ${rp(p.total)}. Cek lagi di Pengaturan.</small>` : ''}
+    <small>${p.undone ? 'Dibatalkan, anggaran kembali seperti semula.' : '✅ Sudah diisi ke Anggaran. Bisa lu ubah di Pengaturan.'}</small>
+    ${p.undone ? '' : `<button class="btn alt sm" data-act="undo" data-i="${i}">Batalkan</button>`}</div>`;
+}
+
+const CHIPS = ['Bantu atur pembagian uang bulanan gua', 'Analisa pengeluaran bulan ini', 'Saran buat bulan depan', 'Gimana caranya financial freedom?'];
+function ai() {
+  const m = chat();
+  return `${monthBar()}
+  <div class="chips">${CHIPS.map(q => `<button class="chip" data-act="chip" data-q="${q}">${q}</button>`).join('')}${m.length ? '<button class="chip" data-act="clearchat">🗑 Hapus riwayat</button>' : ''}</div>
+  ${m.length ? m.map((x, i) => `<div class="b ${x.role === 'user' ? 'u' : 'a'}">${fmt(x.text)}</div>${x.plan ? planCard(x.plan, i) : ''}`).join('')
+    : '<p class="empty">Cerita aja: uang bulanan lu berapa, mau diatur gimana, atau minta analisa pengeluaran. Riwayat chat tersimpan di HP ini.</p>'}
+  ${busy ? '<div class="b a mu">Lagi mikir…</div>' : ''}${errMsg ? `<div class="b a err">⚠️ ${esc(errMsg)}</div>` : ''}
+  <div class="ask"><textarea id="q" placeholder="Tulis pesan…" rows="1"></textarea><button class="btn" data-act="send">Kirim</button></div>`;
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || busy) return;
+  errMsg = ''; chat().push({ role: 'user', text }); store.save(); busy = true; render();
+  try {
+    const r = await ask(S(), chat().slice(-16).map(m => ({ role: m.role, text: m.text })), context());
+    const { text: t, plan } = extractPlan(r);
+    const msg = { role: 'ai', text: t || 'Oke, anggarannya udah gua isi.' };
+    if (plan) { const p = applyPlan(plan); if (p.items.length) msg.plan = p; }
+    chat().push(msg);
+  } catch (e) { errMsg = e.message; }
+  busy = false;
+  if (chat().length > 60) chat().splice(0, chat().length - 60);
+  store.save(); render();
+}
+
+/* ---------- pengaturan ---------- */
+const totalBudget = () => S().cats.reduce((a, c) => a + (+c.budget || 0), 0);
 function set() {
   const s = S();
   return `<h2>Kategori & anggaran</h2>
+  <p class="note" style="margin:-4px 0 10px">Total anggaran: <b id="tb">${rp(totalBudget())}</b>. Isi manual, atau minta AI di tab Tanya AI.</p>
   ${s.cats.map(c => `<div class="set"><div class="head">
     <input data-cat="${c.id}" data-f="emoji" value="${esc(c.emoji)}" aria-label="Emoji">
     <input data-cat="${c.id}" data-f="name" value="${esc(c.name)}" aria-label="Nama">
@@ -98,22 +215,23 @@ function set() {
     <label class="f">Kata kunci<input data-cat="${c.id}" data-f="keys" value="${esc(c.keys || '')}" placeholder="makan,kopi"></label></div></div>`).join('')}
   <button class="btn alt" data-act="addcat">+ Tambah kategori</button>
   <h2>Sumber dana</h2>
-  <label class="f">Pisahkan dengan koma<input data-s="accs" value="${esc(s.accs.join(', '))}"></label>
+  <label class="f">Bank dan e-wallet, pisahkan dengan koma<textarea data-s="accs" rows="3">${esc(s.accs.join(', '))}</textarea></label>
   <h2>AI (butuh internet)</h2>
   <label class="f">URL Worker<input data-s="apiUrl" value="${esc(s.apiUrl)}" placeholder="https://nama.akunlu.workers.dev"></label>
   <label class="f">Kode undangan<input data-s="code" value="${esc(s.code)}" autocomplete="off"></label>
-  <p class="note">Yang dikirim ke AI: ringkasan bulan, total per kategori, dan catatan transaksi. Jangan tulis nomor rekening di keterangan.</p>
+  <p class="note">Yang dikirim ke AI: ringkasan bulan, total per kategori, catatan transaksi, dan chat lu. Jangan tulis nomor rekening di keterangan.</p>
   <h2>Backup</h2>
-  <p class="note">Data cuma ada di HP ini. Kalau clear data Chrome atau ganti HP, data hilang. Backup rutin ke Google Drive.${s.lastBackup ? ' Terakhir backup: ' + fdate(s.lastBackup) + '.' : ' Belum pernah backup.'}</p>
+  <p class="note">Data (termasuk riwayat chat) cuma ada di HP ini. Kalau clear data Chrome atau ganti HP, data hilang. Backup rutin ke Google Drive.${s.lastBackup ? ' Terakhir backup: ' + fdate(s.lastBackup) + '.' : ' Belum pernah backup.'}</p>
   <div class="two"><button class="btn alt" data-act="export">Simpan backup</button><button class="btn alt" data-act="import">Pulihkan</button></div>
   <input type="file" id="imp" accept="application/json" hidden>
   <button class="btn alt" data-act="reset" style="color:var(--out)">Hapus semua data</button>`;
 }
 
 function render() {
-  $('#main').innerHTML = { home, hist, ai, set }[view]();
-  document.querySelectorAll('#nav [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === view));
-  if (view === 'ai' && chat.length) scrollTo(0, document.body.scrollHeight);
+  $('#main').innerHTML = { home, hist, ai, set, stats }[view]();
+  const on = view === 'hist' ? 'home' : view;
+  document.querySelectorAll('#nav [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === on));
+  if (view === 'ai' && (chat().length || busy)) scrollTo(0, document.body.scrollHeight);
 }
 
 /* ---------- form transaksi ---------- */
@@ -145,19 +263,6 @@ function fill() {
   if (!r.amount) toast('Nominal belum ketemu, isi manual ya');
 }
 
-/* ---------- AI chat ---------- */
-async function send(text) {
-  text = text.trim();
-  if (!text || busy) return;
-  chat.push({ role: 'user', text }); chat.push({ role: 'ai', text: 'Lagi mikir…', tmp: 1 });
-  busy = true; render();
-  try {
-    const r = await ask(S(), chat.filter(m => !m.tmp && !m.err), context());
-    chat.pop(); chat.push({ role: 'ai', text: r });
-  } catch (e) { chat.pop(); chat.push({ role: 'ai', text: '⚠️ ' + e.message, err: 1 }); }
-  busy = false; render();
-}
-
 /* ---------- backup ---------- */
 function exportData() {
   store.data.lastBackup = iso(new Date()); store.save();
@@ -172,7 +277,7 @@ async function importData(f) {
     const d = JSON.parse(await f.text());
     if (!Array.isArray(d.tx) || !d.settings) throw 0;
     if (!confirm('Timpa data sekarang dengan backup ini?')) return;
-    store.data = d; store.save(); render(); toast('Backup dipulihkan');
+    d.chat = d.chat || []; localStorage.setItem('catatan-uang-v1', JSON.stringify(d)); location.reload();
   } catch { toast('File backup tidak valid'); }
 }
 
@@ -180,15 +285,17 @@ async function importData(f) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id, d = store.data;
-  if (a === 'go') { view = b.dataset.v; render(); }
+  if (a === 'go') { view = b.dataset.v; render(); scrollTo(0, 0); }
   else if (a === 'mp' || a === 'mn') { month = shift(month, a === 'mp' ? -1 : 1); render(); }
   else if (a === 'add') openSheet();
   else if (a === 'edit') openSheet(d.tx.find(t => t.id === id));
   else if (a === 'del') { if (confirm('Hapus transaksi ini?')) { d.tx = d.tx.filter(t => t.id !== id); store.save(); render(); } }
   else if (a === 'close') $('#sheet').close();
   else if (a === 'fill') fill();
-  else if (a === 'chip') send(b.dataset.q);
-  else if (a === 'send') { const q = $('#q'); send(q.value); }
+  else if (a === 'chip') { if (b.dataset.go) view = b.dataset.go; send(b.dataset.q); }
+  else if (a === 'send') send($('#q').value);
+  else if (a === 'undo') undoPlan(+b.dataset.i);
+  else if (a === 'clearchat') { if (confirm('Hapus semua riwayat chat?')) { d.chat = []; errMsg = ''; store.save(); render(); } }
   else if (a === 'addcat') { d.settings.cats.push({ id: uid(), name: 'Kategori baru', emoji: '🏷️', budget: 0, keys: '' }); store.save(); render(); }
   else if (a === 'delcat') { if (d.settings.cats.length > 1 && confirm('Hapus kategori ini? Transaksinya tetap ada.')) { d.settings.cats = d.settings.cats.filter(c => c.id !== id); store.save(); render(); } }
   else if (a === 'export') exportData();
@@ -198,12 +305,13 @@ document.addEventListener('click', e => {
 
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
-  if (d.cat) { const c = S().cats.find(c => c.id === d.cat); c[d.f] = d.f === 'budget' ? Math.max(0, +t.value || 0) : t.value; store.save(); toast('Tersimpan'); }
-  else if (d.s) {
-    S()[d.s] = d.s === 'accs' ? (t.value.split(',').map(s => s.trim()).filter(Boolean).length ? t.value.split(',').map(s => s.trim()).filter(Boolean) : ['Cash']) : t.value.trim();
-    store.save(); toast('Tersimpan');
-  }
-  else if (t.id === 'imp') importData(t.files[0]);
+  if (d.cat) {
+    const c = S().cats.find(c => c.id === d.cat); c[d.f] = d.f === 'budget' ? Math.max(0, +t.value || 0) : t.value;
+    store.save(); toast('Tersimpan'); if ($('#tb')) $('#tb').textContent = rp(totalBudget());
+  } else if (d.s) {
+    const v = d.s === 'accs' ? t.value.split(',').map(s => s.trim()).filter(Boolean) : t.value.trim();
+    S()[d.s] = d.s === 'accs' ? (v.length ? v : ['Cash']) : v; store.save(); toast('Tersimpan');
+  } else if (t.id === 'imp') importData(t.files[0]);
   else if (t.id === 'mpick') { month = t.value || month; render(); }
   else if (t.name === 'type' && t.form) t.form.classList.toggle('isin', t.value === 'in');
 });
@@ -214,7 +322,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('submit', e => {
-  if (e.target.id !== 'f') return;
+  if (!e.target.matches('#f')) return;
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.target)), amount = Math.round(+v.amount);
   if (!(amount > 0)) return toast('Isi nominal dulu');

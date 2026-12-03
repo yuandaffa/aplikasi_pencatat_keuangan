@@ -1,28 +1,50 @@
 // Data disimpan di localStorage HP masing-masing. Nggak ada server.
 const KEY = 'catatan-uang-v1';
 
+const C = (id, name, emoji, keys) => ({ id, name, emoji, budget: 0, keys });
+const DEF_CATS = () => [
+  C('makan', 'Makan & minuman', '🍜', 'makan,minum,soto,kopi,nasi,ayam,bakso,jajan,warung,sarapan,galon'),
+  C('transport', 'Bensin & transport', '⛽', 'bensin,ojek,grab,gojek,parkir,tol,transport,servis motor'),
+  C('kuota', 'Kuota & pulsa', '📱', 'kuota,pulsa,paket data'),
+  C('cicilan', 'PayLater & cicilan', '💳', 'paylater,spaylater,cicilan,kredit,utang,hutang'),
+  C('pajak', 'Pajak & administrasi', '🧾', 'pajak,tax,stnk,biaya admin,administrasi,admin'),
+  C('sedekah', 'Sedekah & donasi', '🤲', 'sedekah,infaq,zakat,donasi,amal'),
+  C('tabungan', 'Tabungan', '🐖', 'nabung,tabungan,deposito'),
+  C('darurat', 'Dana darurat', '🛟', 'darurat'),
+  C('lomba', 'Lomba & kompetisi', '🏆', 'lomba,kompetisi,pendaftaran,hackathon'),
+  C('kesehatan', 'Kesehatan', '💊', 'obat,dokter,klinik,apotek,vitamin,kesehatan'),
+  C('pendidikan', 'Pendidikan', '📚', 'buku,kursus,kuliah,ukt,spp,les,sertifikat'),
+  C('tagihan', 'Tagihan rutin', '💡', 'listrik,wifi,internet,kos,kontrakan,air,tagihan'),
+  C('keluarga', 'Keluarga & sosial', '👨‍👩‍👧', 'ortu,keluarga,kado,traktir,arisan,patungan,sumbangan'),
+  C('hiburan', 'Healing & hiburan', '🎉', 'nonton,game,healing,jalan,netflix,spotify,hiburan,self reward'),
+  C('belanja', 'Belanja kebutuhan', '🛒', 'beli,belanja,beras,sabun,shopee,tokopedia,skincare,baju'),
+  C('lainnya', 'Lainnya', '📦', '')
+];
+const DEF_ACCS = () => ['Cash', 'Mandiri', 'BCA', 'BRI', 'BNI', 'SeaBank', 'Bank Jago', 'CIMB Niaga', 'BSI', 'Jenius',
+  'GoPay', 'ShopeePay', 'OVO', 'DANA', 'LinkAja'];
+
 const DEF = () => ({
-  settings: {
-    cats: [
-      { id: 'makan', name: 'Makan & minuman', emoji: '🍜', budget: 600000, keys: 'makan,minum,soto,kopi,nasi,ayam,bakso,jajan,warung,sarapan' },
-      { id: 'transport', name: 'Transport', emoji: '⛽', budget: 200000, keys: 'bensin,ojek,grab,gojek,parkir,tol,transport' },
-      { id: 'tagihan', name: 'Tagihan & kuota', emoji: '📱', budget: 150000, keys: 'listrik,kuota,pulsa,wifi,internet,tagihan,paylater,cicilan,admin' },
-      { id: 'belanja', name: 'Belanja', emoji: '🛒', budget: 300000, keys: 'beli,belanja,beras,galon,sabun,shopee,tokopedia' },
-      { id: 'hiburan', name: 'Hiburan', emoji: '🎉', budget: 150000, keys: 'nonton,game,healing,jalan,netflix,spotify,hiburan' },
-      { id: 'lainnya', name: 'Lainnya', emoji: '📦', budget: 0, keys: '' }
-    ],
-    accs: ['Cash', 'Bank', 'E-wallet'],
-    apiUrl: '',
-    code: ''
-  },
-  tx: [],
-  lastBackup: ''
+  v: 2,
+  settings: { cats: DEF_CATS(), accs: DEF_ACCS(), apiUrl: '', code: '' },
+  tx: [], chat: [], lastBackup: ''
 });
+
+function migrate(d) {
+  if (d.v >= 2) return d;
+  if (!d.tx.length) { // belum ada transaksi: pakai default baru, simpan setelan AI
+    const f = DEF(); f.settings.apiUrl = d.settings.apiUrl || ''; f.settings.code = d.settings.code || ''; return f;
+  }
+  const have = new Set(d.settings.cats.map(c => c.id));
+  DEF_CATS().forEach(c => { if (!have.has(c.id)) d.settings.cats.push(c); });
+  if (d.settings.accs.join() === 'Cash,Bank,E-wallet') d.settings.accs = DEF_ACCS();
+  d.v = 2; d.chat = d.chat || [];
+  return d;
+}
 
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
-    if (d && Array.isArray(d.tx) && d.settings) return d;
+    if (d && Array.isArray(d.tx) && d.settings) { d.chat = d.chat || []; return migrate(d); }
   } catch {}
   return DEF();
 }

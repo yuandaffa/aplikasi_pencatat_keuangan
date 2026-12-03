@@ -12,13 +12,15 @@ export function parse(text, settings) {
 
   const type = IN_WORDS.test(t) ? 'in' : 'out';
 
-  let cat = (settings.cats.find(c => c.id === 'lainnya') || settings.cats[settings.cats.length - 1]).id;
-  for (const c of settings.cats) {
-    const ks = (c.keys || '').split(',').map(s => s.trim()).filter(Boolean);
-    if (ks.some(k => t.includes(k))) { cat = c.id; break; }
-  }
+  // kategori: pilih yang kata kuncinya paling spesifik (paling panjang)
+  let cat = (settings.cats.find(c => c.id === 'lainnya') || settings.cats[settings.cats.length - 1]).id, best = 0;
+  for (const c of settings.cats)
+    for (const k of (c.keys || '').split(',').map(s => s.trim()).filter(Boolean))
+      if (t.includes(k) && k.length > best) { best = k.length; cat = c.id; }
 
-  const acc = settings.accs.find(a => t.includes(a.toLowerCase())) || settings.accs[0];
+  // sumber dana: cocokkan nama lengkap atau tanpa "bank"/"niaga" (mis. "jago", "cimb")
+  const alias = a => [a.toLowerCase(), a.toLowerCase().replace(/^bank /, '').replace(/ niaga$/, '')];
+  const acc = settings.accs.find(a => alias(a).some(x => t.includes(x))) || settings.accs[0];
 
   const d = new Date();
   if (/kemarin/.test(t)) d.setDate(d.getDate() - 1);
