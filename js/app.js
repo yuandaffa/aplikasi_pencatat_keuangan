@@ -11,7 +11,7 @@ const chat = () => store.data.chat;
 const catOf = id => S().cats.find(c => c.id === id) || { name: 'Lainnya', emoji: '📦', budget: 0 };
 const accType = a => a === 'Cash' ? 'cash' : S().wallets.includes(a) ? 'wallet' : 'bank';
 const accList = t => t === 'wallet' ? S().wallets : S().banks;
-const meta = t => t.type === 'in' ? { name: 'Pemasukan', emoji: '💰' } : catOf(t.cat);
+const meta = t => t.type === 'in' ? { name: 'Pemasukan', emoji: '💰' } : t.type === 'tf' ? { name: 'Pindah dana', emoji: '🔁' } : catOf(t.cat);
 const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 const fdate = d => new Date(d + 'T00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
 const mLabel = m => { const [y, n] = m.split('-'); return new Date(y, n - 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }); };
@@ -28,7 +28,7 @@ function sum(m) {
   const r = { in: 0, out: 0, cat: {} };
   for (const t of monthTx(m)) {
     if (t.type === 'in') r.in += t.amount;
-    else { r.out += t.amount; r.cat[t.cat] = (r.cat[t.cat] || 0) + t.amount; }
+    else if (t.type === 'out') { r.out += t.amount; r.cat[t.cat] = (r.cat[t.cat] || 0) + t.amount; }
   }
   return r;
 }
@@ -55,17 +55,44 @@ function bar(c, used) {
 function list(txs, actions) {
   if (!txs.length) return '<p class="empty">Belum ada transaksi bulan ini. Tekan + untuk mencatat.</p>';
   return '<ul>' + txs.map(t => { const m = meta(t); return `<li class="tx"><span class="em">${m.emoji}</span>
-    <div><b>${esc(t.note || m.name)}</b><small>${fdate(t.date)} · ${esc(m.name)} · ${esc(t.acc)}</small></div>
-    <strong class="${t.type === 'in' ? 'in' : 'out'}">${t.type === 'in' ? '+' : '−'}${rp(t.amount)}</strong>
+    <div><b>${esc(t.note || m.name)}</b><small>${fdate(t.date)} · ${t.type === 'tf' ? esc(t.acc) + ' → ' + esc(t.to) : esc(m.name) + ' · ' + esc(t.acc)}</small></div>
+    <strong class="${t.type === 'in' ? 'in' : t.type === 'out' ? 'out' : 'mu'}">${t.type === 'in' ? '+' : t.type === 'out' ? '−' : ''}${rp(t.amount)}</strong>
     ${actions ? `<button data-act="edit" data-id="${t.id}" aria-label="Edit">✎</button><button data-act="del" data-id="${t.id}" aria-label="Hapus">🗑</button>` : ''}</li>`; }).join('') + '</ul>';
+}
+
+/* ---------- saldo ---------- */
+function balances() {
+  const s = S(), b = {}, add = (a, v) => { b[a] = (b[a] || 0) + v; };
+  Object.entries(s.opening || {}).forEach(([a, v]) => add(a, +v || 0));
+  for (const t of store.data.tx) {
+    if (t.type === 'in') add(t.acc, t.amount);
+    else if (t.type === 'out') { add(t.acc, -t.amount); if (t.cat === 'tabungan' || t.cat === 'darurat') add('Tabungan', t.amount); }
+    else if (t.type === 'tf') { add(t.acc, -t.amount); add(t.to, t.amount); }
+  }
+  const known = new Set(['Cash', ...s.banks, ...s.wallets, 'Tabungan']);
+  const bankL = [...s.banks, ...Object.keys(b).filter(a => !known.has(a))];
+  const tot = l => l.reduce((a, n) => a + (b[n] || 0), 0);
+  return { b, cash: b.Cash || 0, bank: tot(bankL), bankL, wallet: tot(s.wallets), walletL: s.wallets, tab: b.Tabungan || 0 };
+}
+
+const money = v => (v < 0 ? '−' : '') + rp(v);
+function saldoCard() {
+  const k = balances(), total = k.cash + k.bank + k.wallet + k.tab;
+  const det = l => l.filter(a => k.b[a]).map(a => `${esc(a)} ${money(k.b[a])}`).join(' · ');
+  const row = (e, n, v, d) => `<div class="srow"><span>${e} ${n}</span><b class="${v < 0 ? 'neg' : ''}">${money(v)}</b>${d ? `<small>${d}</small>` : ''}</div>`;
+  const empty = !store.data.tx.length && !Object.values(S().opening || {}).some(Boolean);
+  return `<section class="hero"><span class="mu">Total uang lu <button class="lnk" data-act="saldo" style="margin-left:6px">Sesuaikan</button></span>
+    <span class="num ${total < 0 ? 'neg' : ''}">${money(total)}</span>
+    ${row('💵', 'Cash', k.cash)}${row('🏦', 'Bank', k.bank, det(k.bankL))}${row('📲', 'E-wallet', k.wallet, det(k.walletL))}${row('🐖', 'Tabungan', k.tab)}
+    ${empty ? '<p class="note">Tekan Sesuaikan buat isi saldo asli tiap rekening.</p>' : ''}</section>`;
 }
 
 /* ---------- tampilan ---------- */
 function home() {
   const s = sum(month), left = s.in - s.out;
   const hasB = S().cats.some(c => c.budget > 0);
-  return `${monthBar()}
-  <section class="hero"><span class="mu">Selisih bulan ini</span>
+  return `${saldoCard()}<h2>Bulan ini</h2>${monthBar()}
+  <section class="hero sm"><span class="mu">Selisih bulan ini</span>
     <span class="num ${left < 0 ? 'neg' : ''}">${left < 0 ? '−' : ''}${rp(left)}</span>
     <div class="io"><div><span>Uang masuk</span><b class="in">${rp(s.in)}</b></div><div><span>Uang keluar</span><b class="out">${rp(s.out)}</b></div></div></section>
   <h2>Anggaran</h2>
@@ -111,7 +138,7 @@ function stats() {
     <div class="axis"><small>1</small><small>${Math.ceil(dim / 2)}</small><small>${dim}</small></div>`;
 
   const ac = {};
-  monthTx(month).forEach(t => { (ac[t.acc] = ac[t.acc] || { in: 0, out: 0 })[t.type] += t.amount; });
+  monthTx(month).forEach(t => { if (t.type === 'tf') return; (ac[t.acc] = ac[t.acc] || { in: 0, out: 0 })[t.type] += t.amount; });
   const accs = Object.entries(ac).map(([a, v]) => `<div class="row2"><span>${esc(a)}</span><span><b class="in">+${rp(v.in)}</b> &nbsp;<b class="out">−${rp(v.out)}</b></span></div>`).join('') || '<p class="empty">Belum ada data.</p>';
 
   return `${monthBar()}<div class="grid2">${ins.map(i => `<div class="ins"><span>${i[0]}</span><b class="${i[2]}">${esc(i[1])}</b><small>${i[3]}</small></div>`).join('')}</div>
@@ -128,10 +155,12 @@ function context() {
     `Data bulan ${mLabel(month)}: pemasukan ${s.in}, pengeluaran ${s.out} (rupiah).`,
     'Daftar kategori (id | nama: terpakai / anggaran, anggaran 0 = belum diatur):'];
   S().cats.forEach(c => L.push(`- ${c.id} | ${c.name}: ${s.cat[c.id] || 0} / ${c.budget}`));
+  const k = balances();
+  L.push(`Saldo sekarang: Cash ${k.cash}, Bank ${k.bank}, E-wallet ${k.wallet}, Tabungan ${k.tab}, total ${k.cash + k.bank + k.wallet + k.tab}.`);
   L.push('Total bulan sebelumnya (masuk / keluar):');
   for (let i = 1; i <= 3; i++) { const m = shift(month, -i), x = sum(m); L.push(`- ${mLabel(m)}: ${x.in} / ${x.out}`); }
   L.push('Transaksi bulan ini:');
-  monthTx(month).slice(0, 40).forEach(t => L.push(`${t.date} ${t.type === 'in' ? 'masuk' : 'keluar'} ${t.amount} ${meta(t).name} ${t.note}`));
+  monthTx(month).slice(0, 40).forEach(t => L.push(`${t.date} ${{ in: 'masuk', out: 'keluar', tf: 'pindah dana' }[t.type]} ${t.amount} ${meta(t).name} ${t.note}`));
   return L.join('\n');
 }
 
@@ -206,7 +235,7 @@ async function send(text) {
 /* ---------- pengaturan ---------- */
 const totalBudget = () => S().cats.reduce((a, c) => a + (+c.budget || 0), 0);
 function set() {
-  const s = S();
+  const s = S(), k = balances();
   return `<h2>Kategori & anggaran</h2>
   <p class="note" style="margin:-4px 0 10px">Total anggaran: <b id="tb">${rp(totalBudget())}</b>. Isi manual, atau minta AI di tab Tanya AI.</p>
   ${s.cats.map(c => `<div class="set"><div class="head">
@@ -220,6 +249,9 @@ function set() {
   <p class="note" style="margin-top:-4px">Cash selalu ada. Bank dan e-wallet bisa lu tambah atau kurangi, pisahkan dengan koma.</p>
   <label class="f">🏦 Bank<textarea data-s="banks" rows="2">${esc(s.banks.join(', '))}</textarea></label>
   <label class="f">📲 E-wallet<textarea data-s="wallets" rows="2">${esc(s.wallets.join(', '))}</textarea></label>
+  <h2 id="sa">Saldo sekarang</h2>
+  <p class="note" style="margin-top:-4px">Ketik saldo asli tiap rekening hari ini. Setelah itu app ngitung sendiri dari transaksi yang lu catat.</p>
+  <div class="set"><div class="two">${['Cash', ...s.banks, ...s.wallets, 'Tabungan'].map(a => `<label class="f">${esc(a)}<input type="number" inputmode="numeric" data-open="${esc(a)}" value="${k.b[a] || 0}"></label>`).join('')}</div></div>
   <h2>AI (butuh internet)</h2>
   <label class="f">URL Worker<input data-s="apiUrl" value="${esc(s.apiUrl)}" placeholder="https://nama.akunlu.workers.dev"></label>
   <label class="f">Kode undangan<input data-s="code" value="${esc(s.code)}" autocomplete="off"></label>
@@ -250,21 +282,24 @@ function refreshAcc(f, sel) {
 }
 
 function openSheet(t = {}) {
-  const s = S(), x = { type: 'out', cat: s.cats[0].id, acc: 'Cash', date: iso(new Date()), amount: '', note: '', id: '', ...t };
+  const s = S(), x = { type: 'out', cat: s.cats[0].id, acc: 'Cash', to: s.banks[0] || 'Tabungan', date: iso(new Date()), amount: '', note: '', id: '', ...t };
   const src = accType(x.acc);
   const opt = (arr, v) => arr.map(o => `<option value="${esc(o.v)}" ${o.v === v ? 'selected' : ''}>${esc(o.l)}</option>`).join('');
   const rad = (v, l) => `<label><input type="radio" name="src" value="${v}" ${src === v ? 'checked' : ''}><span>${l}</span></label>`;
-  $('#sheet').innerHTML = `<form id="f" class="${x.type === 'in' ? 'isin' : ''}">
+  const og = (l, arr, v) => `<optgroup label="${l}">${arr.map(a => `<option ${a === v ? 'selected' : ''}>${esc(a)}</option>`).join('')}</optgroup>`;
+  const all = v => og('Cash', ['Cash'], v) + og('Bank', s.banks, v) + og('E-wallet', s.wallets, v) + og('Tabungan', ['Tabungan'], v);
+  const tp = (v, l) => `<label><input type="radio" name="type" value="${v}" ${x.type === v ? 'checked' : ''}><span>${l}</span></label>`;
+  $('#sheet').innerHTML = `<form id="f" class="${x.type === 'in' ? 'isin' : x.type === 'tf' ? 'istf' : ''}">
     <input type="hidden" name="id" value="${x.id}">
     ${x.id ? '' : `<label class="f">Ketik aja, nanti diisi otomatis
       <span class="smart"><input id="smart" placeholder="makan soto 25rb ${esc((s.banks[0] || 'cash').toLowerCase())}" autocomplete="off"><button type="button" class="btn sm" data-act="fill">Isi</button></span></label>`}
-    <div class="seg" style="margin-top:14px"><label><input type="radio" name="type" value="out" ${x.type === 'out' ? 'checked' : ''}><span>Uang keluar</span></label>
-      <label><input type="radio" name="type" value="in" ${x.type === 'in' ? 'checked' : ''}><span>Uang masuk</span></label></div>
+    <div class="seg" style="margin-top:14px">${tp('out', 'Uang keluar')}${tp('in', 'Uang masuk')}${tp('tf', 'Pindah dana')}</div>
     <label class="f">Nominal (Rp)<input name="amount" type="number" inputmode="numeric" min="1" value="${x.amount}" required></label>
     <label class="f catrow">Kategori<select name="cat">${opt(s.cats.map(c => ({ v: c.id, l: c.emoji + ' ' + c.name })), x.cat)}</select></label>
-    <label class="f">Sumber dana</label>
+    <div class="srcrow"><label class="f">Sumber dana</label>
     <div class="seg2">${rad('cash', '💵 Cash')}${rad('bank', '🏦 Bank')}${rad('wallet', '📲 E-wallet')}</div>
-    <label class="f accrow"><span id="acclbl"></span><select name="acc"></select></label>
+    <label class="f accrow"><span id="acclbl"></span><select name="acc"></select></label></div>
+    <div class="tfrow two"><label class="f">Dari<select name="from">${all(x.acc)}</select></label><label class="f">Ke<select name="to">${all(x.to)}</select></label></div>
     <label class="f">Tanggal<input name="date" type="date" value="${x.date}"></label>
     <label class="f">Keterangan<input name="note" value="${esc(x.note)}"></label>
     <button class="btn">Simpan</button><button type="button" class="btn alt" data-act="close">Batal</button></form>`;
@@ -278,7 +313,7 @@ function fill() {
   const r = parse(v, S()), e = f.elements;
   e.type.value = r.type; e.amount.value = r.amount || ''; e.cat.value = r.cat;
   e.src.value = accType(r.acc); refreshAcc(f, r.acc); e.date.value = r.date; e.note.value = r.note;
-  f.classList.toggle('isin', r.type === 'in');
+  f.classList.toggle('isin', r.type === 'in'); f.classList.remove('istf');
   if (!r.amount) toast('Nominal belum ketemu, isi manual ya');
 }
 
@@ -305,6 +340,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id, d = store.data;
   if (a === 'go') { view = b.dataset.v; render(); scrollTo(0, 0); }
+  else if (a === 'saldo') { view = 'set'; render(); $('#sa')?.scrollIntoView(); }
   else if (a === 'mp' || a === 'mn') { month = shift(month, a === 'mp' ? -1 : 1); render(); }
   else if (a === 'add') openSheet();
   else if (a === 'edit') openSheet(d.tx.find(t => t.id === id));
@@ -330,10 +366,14 @@ document.addEventListener('change', e => {
   } else if (d.s) {
     S()[d.s] = ['banks', 'wallets'].includes(d.s) ? t.value.split(',').map(s => s.trim()).filter(Boolean) : t.value.trim();
     store.save(); toast('Tersimpan');
+  } else if (d.open !== undefined) {
+    const k = balances(), o = S().opening = S().opening || {};
+    o[d.open] = (o[d.open] || 0) + Math.round(+t.value || 0) - (k.b[d.open] || 0);
+    store.save(); toast('Saldo diperbarui');
   } else if (t.id === 'imp') importData(t.files[0]);
   else if (t.id === 'mpick') { month = t.value || month; render(); }
   else if (t.name === 'src' && t.form) refreshAcc(t.form);
-  else if (t.name === 'type' && t.form) t.form.classList.toggle('isin', t.value === 'in');
+  else if (t.name === 'type' && t.form) { t.form.classList.toggle('isin', t.value === 'in'); t.form.classList.toggle('istf', t.value === 'tf'); }
 });
 
 document.addEventListener('keydown', e => {
@@ -346,8 +386,10 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.target)), amount = Math.round(+v.amount);
   if (!(amount > 0)) return toast('Isi nominal dulu');
-  if (v.src !== 'cash' && !v.acc) return toast('Pilih bank atau e-wallet dulu');
-  const t = { id: v.id || uid(), type: v.type, cat: v.type === 'in' ? '' : v.cat, acc: v.src === 'cash' ? 'Cash' : v.acc, date: v.date || iso(new Date()), amount, note: v.note.trim() };
+  const tf = v.type === 'tf';
+  if (tf && v.from === v.to) return toast('Asal dan tujuan nggak boleh sama');
+  if (!tf && v.src !== 'cash' && !v.acc) return toast('Pilih bank atau e-wallet dulu');
+  const t = { id: v.id || uid(), type: v.type, cat: v.type === 'out' ? v.cat : '', acc: tf ? v.from : v.src === 'cash' ? 'Cash' : v.acc, to: tf ? v.to : undefined, date: v.date || iso(new Date()), amount, note: v.note.trim() };
   const i = store.data.tx.findIndex(x => x.id === t.id);
   if (i < 0) store.data.tx.push(t); else store.data.tx[i] = t;
   store.save(); $('#sheet').close(); month = t.date.slice(0, 7); render(); toast('Tersimpan');

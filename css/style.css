@@ -115,3 +115,15 @@ h2{display:flex;justify-content:space-between;align-items:center}
 .seg2 span{display:block;text-align:center;padding:10px 4px;border-radius:12px;background:var(--bg);color:var(--mu);font-weight:600;font-size:13.5px}
 .seg2 input:checked+span{background:var(--ac);color:#2a2410}
 form.iscash .accrow{display:none}
+.seg{grid-template-columns:repeat(3,1fr)}
+.seg span{padding:10px 4px;font-size:13.5px}
+.seg label:nth-child(3) input:checked+span{background:#8ab4ff;color:#0b1b3a}
+.tfrow{display:none}
+form.istf .tfrow{display:grid}
+form.istf .srcrow,form.istf .catrow{display:none}
+.hero.sm{background:var(--sf)}
+.hero.sm .num{font-size:30px;margin-bottom:12px}
+.hero.sm .io div{background:var(--bg)}
+.srow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;padding:9px 0;border-top:1px solid #ffffff14}
+.srow small{flex-basis:100%;color:var(--mu);font-size:12.5px;margin-top:2px}
+h2#sa{scroll-margin-top:12px}

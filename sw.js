@@ -1,5 +1,5 @@
 // Naikkan nomor V tiap kali lu rilis versi baru
-const V = 'catatan-v4';
+const V = 'catatan-v5';
 const FILES = ['./', 'index.html', 'manifest.json', 'css/style.css', 'js/app.js', 'js/db.js',
   'js/parser.js', 'js/ai.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 

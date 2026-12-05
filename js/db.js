@@ -24,8 +24,8 @@ const DEF_BANKS = () => ['Mandiri', 'BCA', 'BRI', 'BNI', 'SeaBank', 'Bank Jago',
 const DEF_WALLETS = () => ['GoPay', 'ShopeePay', 'OVO', 'DANA', 'LinkAja'];
 
 const DEF = () => ({
-  v: 3,
-  settings: { cats: DEF_CATS(), banks: DEF_BANKS(), wallets: DEF_WALLETS(), apiUrl: '', code: '' },
+  v: 4,
+  settings: { cats: DEF_CATS(), banks: DEF_BANKS(), wallets: DEF_WALLETS(), opening: {}, apiUrl: '', code: '' },
   tx: [], chat: [], lastBackup: ''
 });
 
@@ -47,7 +47,8 @@ function migrate(d) {
     }
     delete s.accs;
   }
-  d.v = 3;
+  d.settings.opening = d.settings.opening || {};
+  d.v = 4;
   return d;
 }
 
