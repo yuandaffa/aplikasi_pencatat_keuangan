@@ -260,7 +260,8 @@ function set() {
   <p class="note">Data (termasuk riwayat chat) cuma ada di HP ini. Kalau clear data Chrome atau ganti HP, data hilang. Backup rutin ke Google Drive.${s.lastBackup ? ' Terakhir backup: ' + fdate(s.lastBackup) + '.' : ' Belum pernah backup.'}</p>
   <div class="two"><button class="btn alt" data-act="export">Simpan backup</button><button class="btn alt" data-act="import">Pulihkan</button></div>
   <input type="file" id="imp" accept="application/json" hidden>
-  <button class="btn alt" data-act="reset" style="color:var(--out)">Hapus semua data</button>`;
+  <button class="btn alt" data-act="reset" style="color:var(--out)">Hapus semua data</button>
+  <p class="note" style="text-align:center;margin-top:22px">Catatan Uang v6</p>`;
 }
 
 function render() {
